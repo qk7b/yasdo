@@ -1,0 +1,13 @@
+{
+  "task_id": "",
+  "repository": "",
+  "branch": "",
+  "base_branch": "",
+  "phase": "planning",
+  "approved_revision": null,
+  "approval_evidence": null,
+  "work_packages": {},
+  "correction_count": 0,
+  "documentation_paths": [],
+  "pr_url": null
+}

@@ -3,6 +3,7 @@ set -euo pipefail
 
 root=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source_skill=$root/skills/yasdo/SKILL.md
+source_policy=$root/skills/yasdo/agents/openai.yaml
 provider=auto
 usage() { printf 'Usage: ./install.sh [--provider claude|codex|all] [--help]\n'; }
 die() { printf 'yasdo: %s\n' "$*" >&2; exit 1; }
@@ -52,6 +53,7 @@ check_owned() {
 
 # Check every destination before making changes. Never guess ownership from a name.
 for selected in "${providers[@]}"; do
+  if [[ $selected == codex && ! -f $source_policy ]]; then die 'skills/yasdo/agents/openai.yaml is missing'; fi
   paths "$selected"
   check_owned "$skill" "$snapshot"
   for role in developer documenter; do
@@ -67,6 +69,10 @@ for selected in "${providers[@]}"; do
   stage=$(mktemp -d "$(dirname -- "$skill")/.yasdo-install.XXXXXX")
   mkdir -- "$stage/new"
   cp -- "$source_skill" "$stage/new/SKILL.md"
+  if [[ $selected == codex ]]; then
+    mkdir -- "$stage/new/agents"
+    cp -- "$source_policy" "$stage/new/agents/openai.yaml"
+  fi
   cp -R -- "$stage/new" "$stage/record"
   if [[ -e $snapshot ]]; then mv -- "$snapshot" "$stage/old-record"; fi
   if [[ -e $skill ]] && ! mv -- "$skill" "$stage/old"; then

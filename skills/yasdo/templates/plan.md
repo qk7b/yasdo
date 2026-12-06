@@ -4,6 +4,8 @@ Keep only sections relevant to this task; a small change needs a short plan.
 
 Request and context references:
 
+Recommended mode: <LIGHT or FULL; why it suits the scope and risk>
+
 Scope and non-scope:
 
 Outcome and acceptance criteria:
@@ -16,4 +18,4 @@ Work packages and dependencies:
 
 Decisions and open questions:
 
-Approval: <explicit response reference, revision, date>
+Approval: <explicit response reference, approved revision and mode, date>

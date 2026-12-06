@@ -4,6 +4,7 @@
   "branch": "",
   "base_branch": "",
   "phase": "planning",
+  "mode": null,
   "plan_revision": 1,
   "approved_revision": null,
   "approval_evidence": null,

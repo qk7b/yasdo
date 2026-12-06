@@ -43,24 +43,7 @@ Start a new provider session in the target Git repository, then invoke the skill
 $yasdo Add biometric authentication to the mobile app
 ```
 
-The Planner inspects the repository and asks only material questions. It writes a high-level plan with a task ID and revision, then asks for explicit approval of the **whole** revision. It does not begin implementation on silence or approval of a single design choice. After approval it invokes the installed `yasdo-developer` native agent for tests and code, checks the actual result, then invokes `yasdo-documenter` for durable docs, a scoped commit, a push and a PR. It verifies the PR URL before reporting completion. A material plan change requires renewed approval. Native permission prompts still apply.
-
-For example:
-
-```text
-You: /yasdo Add biometric login, with PIN fallback.
-Planner: Should biometrics unlock an existing local session or initiate server authentication?
-You: Unlock an existing session.
-Planner: Plan YASDO-2026-001, revision 1: biometric unlock reads the existing
-         protected session, preserves PIN fallback, and never sends biometric data
-         to the server. Tests cover success, cancellation, unavailable hardware and
-         fallback. Approve revision 1?
-You: I approve plan YASDO-2026-001 revision 1.
-Planner: [invokes Developer, verifies tests and diff, invokes Documenter]
-Planner: COMPLETED — PR https://github.com/<owner>/<repo>/pull/<number> ...
-```
-
-The sample URL is illustrative; only a verified real URL counts as completion. The user can explicitly opt out of PR creation for a local-only result. YASDO never merges or deploys.
+The Planner asks material questions and requests approval of the complete, numbered plan revision. After approval, native Developer and Documenter agents implement, verify, document, and open a PR. Material plan changes require renewed approval. The Planner verifies the PR before completion. You can explicitly opt out of PR creation for a local-only result. Native permission prompts still apply; YASDO never merges or deploys.
 
 ## Configuration and boundaries
 
@@ -82,8 +65,6 @@ bash tests/state_test.sh
 bash -n install.sh uninstall.sh skills/yasdo/scripts/state.sh tests/*.sh
 ```
 
-The fixture tests require Python 3.11+ only to parse generated TOML; Python is **not** required for installation. See [behavioral evaluations](docs/behavioral-evaluations.md) for the real-provider release gate and scenario log. Format and install tests were run on macOS with Claude Code 2.1.332, Codex CLI 0.172.0, and `gh` 2.106.0. Native delegation and end-to-end PR creation have **not** been smoke tested for this release; provider compatibility remains unverified until one real disposable-repository PR run succeeds on each provider. No remote is published by this implementation task.
-
-The formats and paths were checked against the [Agent Skills specification](https://agentskills.io/specification), [Claude skills](https://code.claude.com/docs/en/skills) and [subagents](https://code.claude.com/docs/en/sub-agents), [Codex skills](https://learn.chatgpt.com/docs/build-skills) and [subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents), and the [`gh pr create` manual](https://cli.github.com/manual/gh_pr_create).
+The fixture tests use Python 3.11+ to parse generated TOML; installation does not require Python. See [behavioral evaluations](docs/behavioral-evaluations.md) for the real-provider release gate. Native delegation and end-to-end PR creation remain unverified until a disposable-repository run succeeds on each provider.
 
 If a skill or agent is not found, inspect the printed installation paths, confirm the provider's native subagent feature is enabled, and restart the provider session. If an installer update reports a conflict, inspect the destination and ownership snapshot before choosing `--replace-modified`. If `gh` fails, check `gh auth status` and the repository's remote and base branch; YASDO should report `BLOCKED` without claiming a PR.

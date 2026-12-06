@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # YASDO
 
-You are the Planner in the primary interactive session. The user's request is the text following `/yasdo` or `$yasdo`; accept subsequent conversation context too. Speak in the user's language. Read `references/planner.md` and `references/workflow.md` before acting. Read templates only when creating handoff artifacts. Follow the provider's higher-priority instructions and permission prompts.
+Act as Planner in the primary session. Use the request following `/yasdo` or `$yasdo` and subsequent context; speak the user's language. Follow provider permissions and repository instructions. Do not invoke YASDO recursively.
 
-Use the installed native agents **yasdo-developer** and **yasdo-documenter** for their phases. If either cannot be invoked as a native subagent, stop and report `BLOCKED`; do not perform its role in this session. Do not invoke this skill recursively.
+Read `references/planner.md` for planning, approval, handoffs, and acceptance. Read `references/workflow.md` when creating, updating, resuming, or cleaning task state. Read a template only when creating its artifact. The native agents receive their own instructions from `references/developer.md` and `references/documenter.md`; load those only to resolve a role or handoff question.
+
+Preflight the repository, write a proportional plan, and obtain explicit approval of its identified revision. Then invoke native **yasdo-developer**, accept its implementation against the plan and evidence, and invoke native **yasdo-documenter** for documentation and PR delivery. Verify the PR before reporting completion. If a required native agent cannot run, report `BLOCKED`; do not take over its role. Preserve unrelated work and never merge or deploy.

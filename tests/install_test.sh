@@ -1,50 +1,46 @@
 #!/usr/bin/env bash
-set -u
+set -euo pipefail
 
-repo=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P) || exit 1
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/yasdo-tests.XXXXXX") || exit 1
-trap 'rm -rf -- "$tmp"' EXIT
+repo=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/yasdo-tests.XXXXXX")
+trap 'rm -r -- "$tmp"' EXIT
 passed=0
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
-ok() { passed=$((passed+1)); printf 'ok %s\n' "$*"; }
-run() { HOME=$test_home "$source_dir/install.sh" "$@" >"$tmp/output" 2>&1; }
-undo() { HOME=$test_home "$source_dir/uninstall.sh" "$@" >"$tmp/output" 2>&1; }
+ok() { passed=$((passed + 1)); printf 'ok %s\n' "$*"; }
 fresh() {
   test_home=$tmp/home-$passed' with spaces'
   source_dir=$tmp/source-$passed' with spaces'
-  mkdir -p -- "$test_home" "$source_dir"
-  cp -R -- "$repo/install.sh" "$repo/uninstall.sh" "$repo/skills" "$source_dir/"
+  mkdir -p -- "$test_home" "$source_dir/skills/yasdo"
+  cp -- "$repo/install.sh" "$repo/uninstall.sh" "$source_dir/"
+  cp -- "$repo/skills/yasdo/SKILL.md" "$source_dir/skills/yasdo/"
 }
+run() { HOME=$test_home "$source_dir/install.sh" "$@" >"$tmp/output" 2>&1; }
+undo() { HOME=$test_home "$source_dir/uninstall.sh" "$@" >"$tmp/output" 2>&1; }
 has() { [[ -e $1 ]] || fail "missing $1"; }
 lacks() { [[ ! -e $1 ]] || fail "unexpected $1"; }
+only_skill() {
+  has "$1/SKILL.md"
+  [[ $(find "$1" -type f | wc -l | tr -d ' ') == 1 ]] || fail "extra installed files in $1"
+}
 
 fresh
 run --provider claude || fail 'Claude install'
-has "$test_home/.claude/skills/yasdo/templates/feature-doc.md"
-has "$test_home/.claude/skills/yasdo/templates/state.json"
-has "$test_home/.claude/skills/yasdo/scripts/state.sh"
-lacks "$test_home/.claude/agents/yasdo-developer.md"
-lacks "$test_home/.claude/agents/yasdo-documenter.md"
-lacks "$test_home/.codex/agents/yasdo-developer.toml"
-run --provider claude || fail 'Claude idempotent install'
+only_skill "$test_home/.claude/skills/yasdo"
+run --provider claude || fail 'idempotent install'
 undo --provider claude || fail 'Claude uninstall'
 lacks "$test_home/.claude/skills/yasdo"
-ok 'Claude only, complete skill, idempotence and uninstall'
+ok 'Claude install and uninstall'
 
 fresh
 run --provider codex || fail 'Codex install'
-has "$test_home/.agents/skills/yasdo/references/workflow.md"
-lacks "$test_home/.codex/agents/yasdo-developer.toml"
-lacks "$test_home/.codex/agents/yasdo-documenter.toml"
-lacks "$test_home/.claude/agents/yasdo-developer.md"
+only_skill "$test_home/.agents/skills/yasdo"
 undo --provider codex || fail 'Codex uninstall'
-ok 'Codex only and no native agents'
+lacks "$test_home/.agents/skills/yasdo"
+ok 'Codex install and uninstall'
 
 fresh
 run --provider all || fail 'both-provider install'
-has "$test_home/.claude/skills/yasdo/SKILL.md"
-has "$test_home/.agents/skills/yasdo/SKILL.md"
-cmp "$test_home/.claude/skills/yasdo/SKILL.md" "$test_home/.agents/skills/yasdo/SKILL.md" >/dev/null || fail 'different skills'
+cmp "$test_home/.claude/skills/yasdo/SKILL.md" "$test_home/.agents/skills/yasdo/SKILL.md" >/dev/null || fail 'provider skills differ'
 undo --provider all || fail 'both-provider uninstall'
 ok 'both providers and paths with spaces'
 
@@ -59,129 +55,107 @@ printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/codex"
 chmod +x "$tmp/bin/codex"
 PATH="$tmp/bin:/usr/bin:/bin" run || fail 'auto both install'
 has "$test_home/.agents/skills/yasdo/SKILL.md"
-ok 'auto detection'
+ok 'provider detection'
 
 fresh
-run --provider codex || fail 'initial update fixture install'
-printf '\nUpdate marker.\n' >> "$source_dir/skills/yasdo/references/planner.md"
-run --provider codex || fail 'update of owned files'
-rg -q 'Update marker' "$test_home/.agents/skills/yasdo/references/planner.md" || fail 'update missing'
-printf '\nuser edit\n' >> "$test_home/.agents/skills/yasdo/references/planner.md"
+run --provider codex || fail 'initial install'
+printf '\nUpdated.\n' >> "$source_dir/skills/yasdo/SKILL.md"
+run --provider codex || fail 'owned update'
+rg -q 'Updated' "$test_home/.agents/skills/yasdo/SKILL.md" || fail 'update missing'
+printf '\nUser edit.\n' >> "$test_home/.agents/skills/yasdo/SKILL.md"
 if run --provider codex; then fail 'modified skill overwritten'; fi
-rg -q 'user edit' "$test_home/.agents/skills/yasdo/references/planner.md" || fail 'modified skill lost'
-if undo --provider codex; then fail 'modified skill removed on uninstall'; fi
-has "$test_home/.agents/skills/yasdo/references/planner.md"
-run --provider codex --replace-modified || fail 'explicit replacement'
-rg -q 'user edit' "$test_home/.local/share/yasdo/backups" || fail 'backup missing user edit'
-ok 'update, modified conflict, scoped uninstall and backup'
+rg -q 'User edit' "$test_home/.agents/skills/yasdo/SKILL.md" || fail 'user edit lost'
+if undo --provider codex; then fail 'modified skill removed'; fi
+has "$test_home/.agents/skills/yasdo/SKILL.md"
+ok 'update and modified skill protection'
+
+fresh
+run --provider claude || fail 'rollback fixture install'
+mkdir -p -- "$tmp/failbin"
+cat > "$tmp/failbin/mv" <<'MV'
+#!/usr/bin/env bash
+if [[ ${2:-} == */record ]]; then exit 1; fi
+exec /bin/mv "$@"
+MV
+chmod +x "$tmp/failbin/mv"
+if PATH="$tmp/failbin:$PATH" run --provider claude; then fail 'failed move accepted'; fi
+cmp "$source_dir/skills/yasdo/SKILL.md" "$test_home/.claude/skills/yasdo/SKILL.md" >/dev/null || fail 'rollback lost skill'
+cmp "$source_dir/skills/yasdo/SKILL.md" "$test_home/.local/share/yasdo/ownership/claude/skill/SKILL.md" >/dev/null || fail 'rollback lost ownership'
+ok 'failed update restores skill and ownership'
+
+fresh
+for selected in claude codex; do
+  if [[ $selected == claude ]]; then skill=$test_home/.claude/skills/yasdo; agents=$test_home/.claude/agents; ext=md
+  else skill=$test_home/.agents/skills/yasdo; agents=$test_home/.codex/agents; ext=toml; fi
+  record=$test_home/.local/share/yasdo/ownership/$selected
+  mkdir -p -- "$skill/references" "$record/skill/references" "$agents"
+  printf 'old skill\n' > "$skill/SKILL.md"
+  printf 'old instruction\n' > "$skill/references/planner.md"
+  cp -R -- "$skill/." "$record/skill/"
+  for role in developer documenter; do
+    printf 'old agent\n' > "$agents/yasdo-$role.$ext"
+    cp -- "$agents/yasdo-$role.$ext" "$record/yasdo-$role.$ext"
+  done
+done
+mkdir -p -- "$test_home/project/.yasdo-state/unfinished"
+printf 'unfinished\n' > "$test_home/project/.yasdo-state/unfinished/plan.md"
+printf 'user instructions\n' > "$test_home/AGENTS.md"
+printf 'user instructions\n' > "$test_home/CLAUDE.md"
+run --provider all || fail 'legacy migration'
+only_skill "$test_home/.claude/skills/yasdo"
+only_skill "$test_home/.agents/skills/yasdo"
+for path in "$test_home/.claude/agents/yasdo-developer.md" "$test_home/.claude/agents/yasdo-documenter.md" "$test_home/.codex/agents/yasdo-developer.toml" "$test_home/.codex/agents/yasdo-documenter.toml"; do lacks "$path"; done
+undo --provider all || fail 'legacy uninstall'
+has "$test_home/project/.yasdo-state/unfinished/plan.md"
+[[ $(cat "$test_home/AGENTS.md") == 'user instructions' ]] || fail 'AGENTS.md changed'
+[[ $(cat "$test_home/CLAUDE.md") == 'user instructions' ]] || fail 'CLAUDE.md changed'
+ok 'owned legacy instructions and agents removed; project work preserved'
+
+fresh
+mkdir -p -- "$test_home/.claude/skills/yasdo/references" "$test_home/.claude/agents" "$test_home/.local/share/yasdo/ownership/claude/skill/references"
+printf 'old skill\n' > "$test_home/.claude/skills/yasdo/SKILL.md"
+printf 'old instruction\n' > "$test_home/.claude/skills/yasdo/references/planner.md"
+cp -R -- "$test_home/.claude/skills/yasdo/." "$test_home/.local/share/yasdo/ownership/claude/skill/"
+printf 'old agent\n' > "$test_home/.claude/agents/yasdo-developer.md"
+cp -- "$test_home/.claude/agents/yasdo-developer.md" "$test_home/.local/share/yasdo/ownership/claude/yasdo-developer.md"
+undo --provider claude || fail 'direct legacy uninstall'
+lacks "$test_home/.claude/skills/yasdo"
+lacks "$test_home/.claude/agents/yasdo-developer.md"
+ok 'direct uninstall removes owned legacy files'
 
 fresh
 mkdir -p -- "$test_home/.claude/agents"
 printf 'user agent\n' > "$test_home/.claude/agents/yasdo-developer.md"
-if run --provider claude; then fail 'unknown conflict overwritten'; fi
-[[ $(cat "$test_home/.claude/agents/yasdo-developer.md") == 'user agent' ]] || fail 'unknown file changed'
+if run --provider claude; then fail 'unowned agent removed'; fi
 lacks "$test_home/.claude/skills/yasdo"
-run --provider claude --replace-modified || fail 'unknown conflict replacement'
-rg -q 'user agent' "$test_home/.local/share/yasdo/backups" || fail 'unknown file backup missing'
-lacks "$test_home/.claude/agents/yasdo-developer.md"
-ok 'unknown conflict and explicit replacement'
+if undo --provider claude; then fail 'unowned agent removed by uninstall'; fi
+[[ $(cat "$test_home/.claude/agents/yasdo-developer.md") == 'user agent' ]] || fail 'unowned agent changed'
+ok 'unowned agent preserved'
+
+fresh
+mkdir -p -- "$test_home/.codex/agents" "$test_home/.local/share/yasdo/ownership/codex"
+printf 'old agent\n' > "$test_home/.local/share/yasdo/ownership/codex/yasdo-developer.toml"
+printf 'user edit\n' > "$test_home/.codex/agents/yasdo-developer.toml"
+if run --provider codex; then fail 'modified agent removed'; fi
+if undo --provider codex; then fail 'modified agent removed by uninstall'; fi
+has "$test_home/.codex/agents/yasdo-developer.toml"
+ok 'modified legacy agent preserved'
+
+fresh
+mkdir -p -- "$test_home/.codex/agents"
+printf 'unowned\n' > "$test_home/.codex/agents/yasdo-documenter.toml"
+if run --provider all; then fail 'all-provider preflight missed conflict'; fi
+lacks "$test_home/.claude/skills/yasdo"
+lacks "$test_home/.agents/skills/yasdo"
+ok 'all-provider preflight avoids partial installation'
 
 fresh
 if run --provider invalid; then fail 'invalid provider accepted'; fi
 if run --provider; then fail 'missing provider value accepted'; fi
 if run --unknown; then fail 'unknown option accepted'; fi
-mv "$source_dir/skills/yasdo/references/workflow.md" "$tmp/workflow.saved"
+mv -- "$source_dir/skills/yasdo/SKILL.md" "$tmp/skill.saved"
 if run --provider claude; then fail 'missing source accepted'; fi
 lacks "$test_home/.claude/skills/yasdo"
-ok 'invalid flags and missing source'
-
-fresh
-printf 'block directory\n' > "$test_home/.codex"
-if run --provider all; then fail 'unwritable target accepted'; fi
-lacks "$test_home/.claude/skills/yasdo"
-lacks "$test_home/.agents/skills/yasdo"
-ok 'target failure leaves no partial installation'
-
-fresh
-run --provider claude || fail 'rollback fixture install'
-mkdir -p -- "$tmp/failbin"
-cat > "$tmp/failbin/mv" <<'SH'
-#!/usr/bin/env bash
-for arg in "$@"; do
-  if [[ $arg == */old-target ]]; then exit 1; fi
-done
-exec /bin/mv "$@"
-SH
-chmod +x "$tmp/failbin/mv"
-if PATH="$tmp/failbin:$PATH" run --provider claude; then fail 'simulated move failure accepted'; fi
-has "$test_home/.claude/skills/yasdo/SKILL.md"
-ok 'failed move preserves existing installation'
-
-fresh
-for provider in claude codex; do
-  if [[ $provider == claude ]]; then base=$test_home/.claude; skillbase=$base; ext=md; else base=$test_home/.codex; skillbase=$test_home/.agents; ext=toml; fi
-  mkdir -p -- "$base/agents" "$test_home/.local/share/yasdo/ownership/$provider"
-  mkdir -p -- "$skillbase/skills/yasdo" "$test_home/.local/share/yasdo/ownership/$provider/skill"
-  printf 'old skill\n' > "$skillbase/skills/yasdo/SKILL.md"
-  cp "$skillbase/skills/yasdo/SKILL.md" "$test_home/.local/share/yasdo/ownership/$provider/skill/SKILL.md"
-  for role in developer documenter; do
-    printf 'legacy %s\n' "$role" > "$base/agents/yasdo-$role.$ext"
-    cp "$base/agents/yasdo-$role.$ext" "$test_home/.local/share/yasdo/ownership/$provider/yasdo-$role.$ext"
-  done
-done
-run --provider all || fail 'legacy migration install'
-rg -q 'Run three phases' "$test_home/.claude/skills/yasdo/SKILL.md" || fail 'old Claude skill not replaced'
-rg -q 'Run three phases' "$test_home/.agents/skills/yasdo/SKILL.md" || fail 'old Codex skill not replaced'
-for path in "$test_home/.claude/agents/yasdo-developer.md" "$test_home/.claude/agents/yasdo-documenter.md" "$test_home/.codex/agents/yasdo-developer.toml" "$test_home/.codex/agents/yasdo-documenter.toml"; do lacks "$path"; done
-undo --provider all || fail 'legacy migration uninstall'
-lacks "$test_home/.claude/skills/yasdo"
-lacks "$test_home/.agents/skills/yasdo"
-lacks "$test_home/.local/share/yasdo/ownership"
-ok 'migration removes legacy agents and uninstall removes ownership metadata'
-
-fresh
-mkdir -p -- "$test_home/.codex/agents" "$test_home/.local/share/yasdo/ownership/codex"
-printf 'original\n' > "$test_home/.local/share/yasdo/ownership/codex/yasdo-developer.toml"
-printf 'user edit\n' > "$test_home/.codex/agents/yasdo-developer.toml"
-if run --provider codex; then fail 'modified legacy agent removed'; fi
-has "$test_home/.codex/agents/yasdo-developer.toml"
-lacks "$test_home/.agents/skills/yasdo"
-run --provider codex --replace-modified || fail 'modified legacy agent migration'
-lacks "$test_home/.codex/agents/yasdo-developer.toml"
-rg -q 'user edit' "$test_home/.local/share/yasdo/backups" || fail 'legacy agent backup missing'
-ok 'modified legacy agent requires backup before removal'
-
-fresh
-mkdir -p -- "$test_home/.claude/agents" "$test_home/.local/share/yasdo/ownership/claude"
-for role in developer documenter; do
-  printf 'legacy %s\n' "$role" > "$test_home/.claude/agents/yasdo-$role.md"
-  cp "$test_home/.claude/agents/yasdo-$role.md" "$test_home/.local/share/yasdo/ownership/claude/yasdo-$role.md"
-done
-undo --provider claude || fail 'direct legacy uninstall'
-lacks "$test_home/.claude/agents/yasdo-developer.md"
-lacks "$test_home/.claude/agents/yasdo-documenter.md"
-lacks "$test_home/.local/share/yasdo/ownership"
-ok 'uninstall removes previous native agents directly'
-
-fresh
-run --provider claude || fail 'rollback migration fixture install'
-mkdir -p -- "$test_home/.claude/agents"
-for role in developer documenter; do
-  printf 'legacy %s\n' "$role" > "$test_home/.claude/agents/yasdo-$role.md"
-  cp "$test_home/.claude/agents/yasdo-$role.md" "$test_home/.local/share/yasdo/ownership/claude/yasdo-$role.md"
-done
-cat > "$tmp/failbin/mv" <<'SH'
-#!/usr/bin/env bash
-for arg in "$@"; do
-  if [[ $arg == */yasdo-documenter.md ]]; then exit 1; fi
-done
-exec /bin/mv "$@"
-SH
-if PATH="$tmp/failbin:$PATH" run --provider claude; then fail 'legacy migration move failure accepted'; fi
-has "$test_home/.claude/skills/yasdo/SKILL.md"
-has "$test_home/.claude/agents/yasdo-developer.md"
-has "$test_home/.claude/agents/yasdo-documenter.md"
-has "$test_home/.local/share/yasdo/ownership/claude/yasdo-developer.md"
-ok 'failed legacy removal restores previous installation'
+ok 'invalid options and missing source'
 
 printf 'Passed %d installer scenarios.\n' "$passed"

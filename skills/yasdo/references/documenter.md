@@ -1,9 +1,0 @@
-# Delivery
-
-Enter this phase after Development meets the approved plan's acceptance criteria. Read the approved `plan.md` and concise `implementation.md`; inspect code sections needed for accurate documentation. Update a relevant document under `docs/`, or create a brief `docs/features/<feature-slug>.md` for a durable behavior or contract change. For a change that needs no documentation update, record why. Document actual behavior, contracts, relevant failures, and operations or migration if needed. Avoid duplicate specs, unsupported claims, secrets, and private transcripts.
-
-Run applicable final checks once after code and docs are ready: full tests, lint, build, and documentation checks as required by the repository. Group independent commands in one tool invocation where practical; keep passing output concise and inspect failure details only when needed. Reuse successful focused checks and rerun only checks invalidated by later changes. Record exact commands, outcomes, and blockers briefly in `implementation.md`. Inspect the final diff and Git status, then stage only task-owned code and docs, never `.yasdo-state/` or unrelated files.
-
-Commit and push the feature branch, then create or reuse a GitHub PR with `gh` or an authorized equivalent. Check for an existing PR with the same head and base; preserve human-edited content and update only task-related text. Include motivation, scope, decisions, verification results, docs links, risks or migration, and issue reference when known. Complete state cleanup as directed in `workflow.md`. Do not merge, force-push, deploy, change repository settings, bypass protection, or push the base branch.
-
-If publication is unavailable, preserve local changes and report `BLOCKED`. If the user opted out of a PR, report `LOCAL_ONLY` after final validation. Report cleanup failure without claiming verified delivery. Summarize the outcome, checks, documentation, PR URL when verified, and remaining risks.

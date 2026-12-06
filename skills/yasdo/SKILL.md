@@ -1,19 +1,15 @@
 ---
 name: yasdo
-description: Run the YASDO software delivery workflow when explicitly invoked for a Git repository change: plan, obtain human approval, implement with TDD, review, document, and deliver a GitHub pull request in one session.
+description: Guide an explicitly requested Git repository change from an approved technical plan through tested implementation, documentation, and a pull request in one session.
 disable-model-invocation: true
 ---
 
 # YASDO
 
-Use the request following `/yasdo` or `$yasdo` and subsequent context; speak the user's language. Follow provider permissions and repository instructions. Do not invoke YASDO recursively.
+YASDO is a software development methodology. Work in the current Claude Code or Codex session, using the provider's normal context, planning, and recovery capabilities. Follow repository instructions and permissions. Keep the process proportional to the change; a small bug needs a short plan and focused checks. Preserve unrelated work. Do not edit `AGENTS.md` or `CLAUDE.md`.
 
-Run three phases sequentially in the current session:
+1. **Planning — Staff Software Engineer.** Inspect the relevant code, tests, documentation, and Git state. Understand the desired behavior and constraints. Challenge assumptions and discuss material product or architectural tradeoffs with the human. Present a concise technical plan with scope, key decisions, and acceptance criteria. Obtain explicit approval of the complete plan before changing production code or tests. If a material decision changes later, discuss and obtain approval for the revised plan.
 
-1. **Planning:** Read `references/planner.md`. Preflight the repository, write a proportional plan, and obtain explicit human approval of its identified revision before implementation or a task branch.
-2. **Development:** After approval, read `references/developer.md`. Implement the approved plan with pragmatic TDD, focused tests, and one final self-review.
-3. **Delivery:** After Development meets the acceptance criteria, read `references/documenter.md`. Update relevant documentation, run final validation, and create or reuse a PR. An explicit PR opt-out ends with a local-only result.
+2. **Development — Senior Software Engineer.** Implement the approved plan with KISS and pragmatic SOLID. Use TDD for changed behavior: establish a meaningful failing test where practical, make it pass with the smallest sound change, and refactor as needed. Run focused tests during development. Then group applicable final checks, such as tests, lint, formatting, analysis, and build. Inspect the diff and self-review for correctness, regressions, scope, and test quality. Resolve failures or clearly report blockers.
 
-Read `references/workflow.md` when creating, updating, resuming, or cleaning task state. Read a template only when creating its artifact. If a material change to the approved plan is needed, obtain approval of a revised plan before continuing implementation. Preserve unrelated work; never merge or deploy.
-
-Keep the workflow in this session.
+3. **Delivery.** Update relevant technical documentation in `docs/` to match the result. Commit only task changes, push the branch, and create a GitHub pull request for human review. Respect repository policies and provider permission prompts. Report the PR link and checks; if publication is blocked, preserve the local work and explain the blocker. Do not merge or deploy.

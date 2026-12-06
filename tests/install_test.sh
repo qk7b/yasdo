@@ -13,6 +13,10 @@ fresh() {
   mkdir -p -- "$test_home" "$source_dir/skills/yasdo"
   cp -- "$repo/install.sh" "$repo/uninstall.sh" "$source_dir/"
   cp -- "$repo/skills/yasdo/SKILL.md" "$source_dir/skills/yasdo/"
+  if [[ -f $repo/skills/yasdo/agents/openai.yaml ]]; then
+    mkdir -p -- "$source_dir/skills/yasdo/agents"
+    cp -- "$repo/skills/yasdo/agents/openai.yaml" "$source_dir/skills/yasdo/agents/"
+  fi
 }
 run() { HOME=$test_home "$source_dir/install.sh" "$@" >"$tmp/output" 2>&1; }
 undo() { HOME=$test_home "$source_dir/uninstall.sh" "$@" >"$tmp/output" 2>&1; }
@@ -22,10 +26,17 @@ only_skill() {
   has "$1/SKILL.md"
   [[ $(find "$1" -type f | wc -l | tr -d ' ') == 1 ]] || fail "extra installed files in $1"
 }
+codex_skill() {
+  has "$1/SKILL.md"
+  has "$1/agents/openai.yaml"
+  cmp "$source_dir/skills/yasdo/agents/openai.yaml" "$1/agents/openai.yaml" >/dev/null || fail 'Codex policy differs from source'
+  [[ $(find "$1" -type f | wc -l | tr -d ' ') == 2 ]] || fail "extra installed files in $1"
+}
 
 fresh
 run --provider claude || fail 'Claude install'
 only_skill "$test_home/.claude/skills/yasdo"
+rg -q '^disable-model-invocation: true$' "$test_home/.claude/skills/yasdo/SKILL.md" || fail 'Claude implicit invocation enabled'
 run --provider claude || fail 'idempotent install'
 undo --provider claude || fail 'Claude uninstall'
 lacks "$test_home/.claude/skills/yasdo"
@@ -33,14 +44,19 @@ ok 'Claude install and uninstall'
 
 fresh
 run --provider codex || fail 'Codex install'
-only_skill "$test_home/.agents/skills/yasdo"
+codex_skill "$test_home/.agents/skills/yasdo"
+[[ $(cat "$test_home/.agents/skills/yasdo/agents/openai.yaml") == $'policy:\n  allow_implicit_invocation: false' ]] || fail 'Codex implicit invocation enabled'
+has "$test_home/.local/share/yasdo/ownership/codex/skill/agents/openai.yaml"
 undo --provider codex || fail 'Codex uninstall'
 lacks "$test_home/.agents/skills/yasdo"
+lacks "$test_home/.local/share/yasdo/ownership/codex/skill"
 ok 'Codex install and uninstall'
 
 fresh
 run --provider all || fail 'both-provider install'
 cmp "$test_home/.claude/skills/yasdo/SKILL.md" "$test_home/.agents/skills/yasdo/SKILL.md" >/dev/null || fail 'provider skills differ'
+only_skill "$test_home/.claude/skills/yasdo"
+codex_skill "$test_home/.agents/skills/yasdo"
 undo --provider all || fail 'both-provider uninstall'
 ok 'both providers and paths with spaces'
 
@@ -55,6 +71,7 @@ printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/codex"
 chmod +x "$tmp/bin/codex"
 PATH="$tmp/bin:/usr/bin:/bin" run || fail 'auto both install'
 has "$test_home/.agents/skills/yasdo/SKILL.md"
+has "$test_home/.agents/skills/yasdo/agents/openai.yaml"
 ok 'provider detection'
 
 fresh
@@ -68,6 +85,18 @@ rg -q 'User edit' "$test_home/.agents/skills/yasdo/SKILL.md" || fail 'user edit 
 if undo --provider codex; then fail 'modified skill removed'; fi
 has "$test_home/.agents/skills/yasdo/SKILL.md"
 ok 'update and modified skill protection'
+
+fresh
+run --provider codex || fail 'initial Codex policy install'
+printf '# Updated.\n' >> "$source_dir/skills/yasdo/agents/openai.yaml"
+run --provider codex || fail 'owned Codex policy update'
+rg -q 'Updated' "$test_home/.agents/skills/yasdo/agents/openai.yaml" || fail 'policy update missing'
+printf '# User edit.\n' >> "$test_home/.agents/skills/yasdo/agents/openai.yaml"
+if run --provider codex; then fail 'modified Codex policy overwritten'; fi
+rg -q 'User edit' "$test_home/.agents/skills/yasdo/agents/openai.yaml" || fail 'policy user edit lost'
+if undo --provider codex; then fail 'modified Codex policy removed'; fi
+has "$test_home/.agents/skills/yasdo/agents/openai.yaml"
+ok 'Codex policy update and modified file protection'
 
 fresh
 run --provider claude || fail 'rollback fixture install'
@@ -103,7 +132,7 @@ printf 'user instructions\n' > "$test_home/AGENTS.md"
 printf 'user instructions\n' > "$test_home/CLAUDE.md"
 run --provider all || fail 'legacy migration'
 only_skill "$test_home/.claude/skills/yasdo"
-only_skill "$test_home/.agents/skills/yasdo"
+codex_skill "$test_home/.agents/skills/yasdo"
 for path in "$test_home/.claude/agents/yasdo-developer.md" "$test_home/.claude/agents/yasdo-documenter.md" "$test_home/.codex/agents/yasdo-developer.toml" "$test_home/.codex/agents/yasdo-documenter.toml"; do lacks "$path"; done
 undo --provider all || fail 'legacy uninstall'
 has "$test_home/project/.yasdo-state/unfinished/plan.md"
@@ -157,5 +186,18 @@ mv -- "$source_dir/skills/yasdo/SKILL.md" "$tmp/skill.saved"
 if run --provider claude; then fail 'missing source accepted'; fi
 lacks "$test_home/.claude/skills/yasdo"
 ok 'invalid options and missing source'
+
+fresh
+mkdir -p -- "$source_dir/skills/yasdo/agents"
+if [[ -f $source_dir/skills/yasdo/agents/openai.yaml ]]; then
+  mv -- "$source_dir/skills/yasdo/agents/openai.yaml" "$tmp/policy.saved"
+fi
+if run --provider codex; then fail 'missing Codex policy accepted'; fi
+lacks "$test_home/.agents/skills/yasdo"
+if run --provider all; then fail 'all-provider install accepted missing Codex policy'; fi
+lacks "$test_home/.claude/skills/yasdo"
+run --provider claude || fail 'Claude install with absent Codex policy'
+only_skill "$test_home/.claude/skills/yasdo"
+ok 'Codex policy required only for Codex installation'
 
 printf 'Passed %d installer scenarios.\n' "$passed"

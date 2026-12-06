@@ -1,5 +1,7 @@
 # Plan: <task ID> (revision <n>)
 
+Keep only sections relevant to this task; a small change needs a short plan.
+
 Request and context references:
 
 Scope and non-scope:

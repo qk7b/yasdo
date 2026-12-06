@@ -44,7 +44,6 @@ case "$provider" in
 esac
 
 state_root=$HOME/.local/share/yasdo
-work=$(mktemp -d "${TMPDIR:-/tmp}/yasdo-install.XXXXXX") || die 'cannot create temporary directory'
 cleanup() {
   local stage
   for stage in "${stages[@]:-}"; do
@@ -52,49 +51,14 @@ cleanup() {
     # Keep a stage containing an unrestored original if rollback failed.
     [[ -e $stage/old-target || -e $stage/old-snapshot ]] || rm -rf -- "$stage"
   done
-  rm -rf -- "$work"
 }
 trap cleanup EXIT
-
-toml_string() {
-  # Emit one TOML basic string, escaping every line of the canonical prompt.
-  awk 'BEGIN { printf "developer_instructions = \"" }
-       { gsub(/\\/, "\\\\"); gsub(/\"/, "\\\""); gsub(/\t/, "\\t"); printf "%s\\n", $0 }
-       END { print "\"" }' "$1"
-}
-
-make_agents() {
-  local which=$1 role desc dest
-  mkdir -p -- "$work/$which"
-  for role in developer documenter; do
-    if [[ $role == developer ]]; then
-      desc='Implements an approved YASDO plan with tests and self-review; reports to the Planner.'
-    else
-      desc='Documents accepted YASDO work and delivers a verified GitHub pull request.'
-    fi
-    if [[ $which == claude ]]; then
-      dest=$work/$which/yasdo-$role.md
-      {
-        printf '%s\n' '---' "name: yasdo-$role" "description: $desc" 'model: inherit' '---' ''
-        cat -- "$root/skills/yasdo/references/$role.md"
-      } > "$dest" || return 1
-    else
-      dest=$work/$which/yasdo-$role.toml
-      {
-        printf 'name = "yasdo-%s"\n' "$role"
-        printf 'description = "%s"\n' "$desc"
-        toml_string "$root/skills/yasdo/references/$role.md"
-      } > "$dest" || return 1
-    fi
-  done
-}
 
 targets=() sources=() snapshots=() stages=() old_targets=() old_snapshots=() changed=() backup_entries=()
 add_entry() {
   targets+=("$1"); sources+=("$2"); snapshots+=("$3")
 }
 for selected in "${providers[@]}"; do
-  make_agents "$selected" || die "could not generate $selected agents"
   if [[ $selected == claude ]]; then
     base=$HOME/.claude
     extension=md
@@ -105,15 +69,15 @@ for selected in "${providers[@]}"; do
   if [[ $selected == codex ]]; then skillbase=$HOME/.agents; else skillbase=$base; fi
   add_entry "$skillbase/skills/yasdo" "$root/skills/yasdo" "$state_root/ownership/$selected/skill"
   for role in developer documenter; do
-    add_entry "$base/agents/yasdo-$role.$extension" "$work/$selected/yasdo-$role.$extension" "$state_root/ownership/$selected/yasdo-$role.$extension"
+    # Older releases installed native agents. Remove them during an update.
+    add_entry "$base/agents/yasdo-$role.$extension" '' "$state_root/ownership/$selected/yasdo-$role.$extension"
   done
   if ! command -v "$selected" >/dev/null 2>&1; then
     printf 'yasdo: %s binary absent; files will be installed, runtime verification pending\n' "$selected"
   fi
 done
 
-# Preflight every entry before replacing any. A snapshot is a private copy of
-# the last installed version, so changed user files are never overwritten.
+# Preflight installation and legacy removals before changing anything.
 for ((i=0; i<${#targets[@]}; i++)); do
   target=${targets[i]}; snapshot=${snapshots[i]}
   [[ ! -L $target && ! -L $snapshot ]] || die "symlink conflict: $target or ownership snapshot"
@@ -127,7 +91,9 @@ for ((i=0; i<${#targets[@]}; i++)); do
     fi
   fi
   if [[ -e $snapshot && ! -e $target ]]; then
-    printf 'yasdo: reinstalling missing owned path: %s\n' "$target"
+    if [[ -n ${sources[i]} ]]; then
+      printf 'yasdo: reinstalling missing owned path: %s\n' "$target"
+    fi
   fi
 done
 
@@ -149,13 +115,13 @@ rollback() {
     if [[ -e ${old_targets[i]} ]]; then
       [[ ! -e ${targets[i]} ]] || rm -rf -- "${targets[i]}"
       mv -- "${old_targets[i]}" "${targets[i]}" || printf 'yasdo: rollback failed for %s; original remains at %s\n' "${targets[i]}" "${old_targets[i]}" >&2
-    elif [[ ! -e ${stages[i]}/new ]]; then
+    elif [[ -n ${sources[i]} && ! -e ${stages[i]}/new ]]; then
       [[ ! -e ${targets[i]} ]] || rm -rf -- "${targets[i]}"
     fi
     if [[ -e ${old_snapshots[i]} ]]; then
       [[ ! -e ${snapshots[i]} ]] || rm -rf -- "${snapshots[i]}"
       mv -- "${old_snapshots[i]}" "${snapshots[i]}" || printf 'yasdo: rollback failed for ownership snapshot %s; original remains at %s\n' "${snapshots[i]}" "${old_snapshots[i]}" >&2
-    elif [[ ! -e ${stages[i]}/snapshot ]]; then
+    elif [[ -n ${sources[i]} && ! -e ${stages[i]}/snapshot ]]; then
       [[ ! -e ${snapshots[i]} ]] || rm -rf -- "${snapshots[i]}"
     fi
   done
@@ -166,8 +132,10 @@ for ((i=0; i<${#targets[@]}; i++)); do
   mkdir -p -- "$(dirname -- "$target")" "$(dirname -- "$snapshot")" || { rollback; die "cannot create destination for $target"; }
   stage=$(mktemp -d "$(dirname -- "$target")/.yasdo-stage.XXXXXX") || { rollback; die "cannot stage $target"; }
   stages[i]=$stage
-  cp -R -- "${sources[i]}" "$stage/new" || { rollback; die "cannot stage source for $target"; }
-  cp -R -- "${sources[i]}" "$stage/snapshot" || { rollback; die "cannot stage ownership snapshot for $target"; }
+  if [[ -n ${sources[i]} ]]; then
+    cp -R -- "${sources[i]}" "$stage/new" || { rollback; die "cannot stage source for $target"; }
+    cp -R -- "${sources[i]}" "$stage/snapshot" || { rollback; die "cannot stage ownership snapshot for $target"; }
+  fi
   old_targets[i]=$stage/old-target
   old_snapshots[i]=$stage/old-snapshot
 done
@@ -177,12 +145,18 @@ for ((i=0; i<${#targets[@]}; i++)); do
   target=${targets[i]}; snapshot=${snapshots[i]}; stage=${stages[i]}
   if [[ -e $target ]]; then mv -- "$target" "${old_targets[i]}" || { rollback; die "cannot replace $target"; }; fi
   if [[ -e $snapshot ]]; then mv -- "$snapshot" "${old_snapshots[i]}" || { rollback; die "cannot replace snapshot for $target"; }; fi
-  mv -- "$stage/new" "$target" || { rollback; die "cannot install $target"; }
-  mv -- "$stage/snapshot" "$snapshot" || { rollback; die "cannot record ownership for $target"; }
+  if [[ -n ${sources[i]} ]]; then
+    mv -- "$stage/new" "$target" || { rollback; die "cannot install $target"; }
+    mv -- "$stage/snapshot" "$snapshot" || { rollback; die "cannot record ownership for $target"; }
+  fi
 done
 
 for ((i=0; i<${#targets[@]}; i++)); do
+  if [[ -n ${sources[i]} ]]; then
+    printf 'yasdo: installed %s\n' "${targets[i]}"
+  elif [[ -e ${old_targets[i]} || -e ${old_snapshots[i]} ]]; then
+    printf 'yasdo: removed legacy %s\n' "${targets[i]}"
+  fi
   rm -rf -- "${stages[i]}"
-  printf 'yasdo: installed %s\n' "${targets[i]}"
 done
 [[ -z $backup_dir ]] || printf 'yasdo: backups: %s\n' "$backup_dir"

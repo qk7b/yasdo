@@ -48,5 +48,7 @@ for selected in "${providers[@]}"; do
     rm -rf -- "$snapshot" || { printf 'yasdo: cannot remove snapshot for %s\n' "$target" >&2; status=1; continue; }
     printf 'yasdo: removed %s\n' "$target"
   done
+  rmdir -- "$state_root/$selected" 2>/dev/null || true
 done
+rmdir -- "$state_root" "${state_root%/ownership}" 2>/dev/null || true
 exit "$status"

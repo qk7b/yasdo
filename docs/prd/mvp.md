@@ -1,5 +1,7 @@
 # YASDO — MVP Product Requirements Document
 
+**Historical design record:** This original MVP proposal describes mandatory native subagents. The current workflow and installation contract are documented in [README.md](../../README.md) and `skills/yasdo/`. This file is retained as historical context.
+
 **Status:** Ready for implementation  
 **Deliverable:** Installable agent skill and native agent definitions for Claude Code and Codex  
 **Language:** English for distributed instructions and templates; interact in the user's language.

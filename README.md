@@ -68,7 +68,7 @@ The main session uses the model selected in the provider. Generated Claude agent
 
 Claude Code supports `disable-model-invocation: true`, so `/yasdo` is user-triggered. Codex does not document an equivalent portable frontmatter setting; use `$yasdo` to invoke explicitly and avoid asking it to apply YASDO to unrelated work. The skill and subagents are instructions, not an enforcement boundary: provider sandbox, approval policy and human oversight remain in effect. Codex custom agents inherit parent permissions; the agent file cannot create a separate sandbox. Do not enable bypass modes for this workflow.
 
-YASDO stores small `plan.md`, `implementation.md`, and `state.json` task artifacts under `$HOME/.local/share/yasdo/tasks/<repo-key>/<task-id>/`. When the provider sandbox prevents external writes, the Planner uses `.yasdo-state/<task-id>/` in the workspace and keeps it out of staging. These files are advisory recovery aids, not permission evidence by themselves. The Planner must reconcile them with conversation approval and Git state on resume. Do not store secrets or raw private attachments. Uninstall does not remove task artifacts; delete them manually when no longer needed.
+YASDO stores temporary `plan.md`, `implementation.md`, and `state.json` artifacts in one `.yasdo-state/<task-id>/` directory per task. The workflow adds a local Git exclusion in `.git/info/exclude`; state is never staged or committed. It updates the same files through revisions and corrective passes, then removes that task's directory after a verified PR. Interrupted, blocked, failed, cancelled and local-only work retains its state for resumption. Legacy state is inspected before reuse or cleanup, and unrelated task directories are preserved. These files are advisory recovery aids, not permission evidence by themselves; the Planner reconciles them with conversation approval and Git state on resume. Do not store secrets or raw private attachments. Permanent technical knowledge belongs in `docs/`. Uninstall does not remove task artifacts.
 
 External issue, design and Figma references require already authorized tools. If essential content is inaccessible, the Planner reports a blocker. If `gh` auth, a remote, a base branch, or required checks are unavailable, local work is preserved and publication is reported as blocked. Existing unrelated changes are not staged, stashed, reset or overwritten.
 
@@ -78,7 +78,8 @@ Run the installer scenarios with:
 
 ```sh
 bash tests/install_test.sh
-bash -n install.sh uninstall.sh tests/install_test.sh
+bash tests/state_test.sh
+bash -n install.sh uninstall.sh skills/yasdo/scripts/state.sh tests/*.sh
 ```
 
 The fixture tests require Python 3.11+ only to parse generated TOML; Python is **not** required for installation. See [behavioral evaluations](docs/behavioral-evaluations.md) for the real-provider release gate and scenario log. Format and install tests were run on macOS with Claude Code 2.1.332, Codex CLI 0.172.0, and `gh` 2.106.0. Native delegation and end-to-end PR creation have **not** been smoke tested for this release; provider compatibility remains unverified until one real disposable-repository PR run succeeds on each provider. No remote is published by this implementation task.

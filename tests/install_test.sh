@@ -22,6 +22,7 @@ fresh
 run --provider claude || fail 'Claude install'
 has "$test_home/.claude/skills/yasdo/templates/feature-doc.md"
 has "$test_home/.claude/skills/yasdo/templates/state.json"
+has "$test_home/.claude/skills/yasdo/scripts/state.sh"
 has "$test_home/.claude/agents/yasdo-developer.md"
 has "$test_home/.claude/agents/yasdo-documenter.md"
 lacks "$test_home/.codex/agents/yasdo-developer.toml"

@@ -28,7 +28,7 @@ done
 case "$provider" in claude|codex|all|auto) ;; *) die "invalid provider: $provider" ;; esac
 [[ -n ${HOME:-} ]] || die 'HOME is not set'
 
-for file in SKILL.md references/planner.md references/developer.md references/documenter.md references/workflow.md templates/plan.md templates/implementation.md templates/feature-doc.md templates/state.json; do
+for file in SKILL.md references/planner.md references/developer.md references/documenter.md references/workflow.md scripts/state.sh templates/plan.md templates/implementation.md templates/feature-doc.md templates/state.json; do
   [[ -f "$root/skills/yasdo/$file" ]] || die "missing source: skills/yasdo/$file"
 done
 
